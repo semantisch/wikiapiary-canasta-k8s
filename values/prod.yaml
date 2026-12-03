@@ -13,7 +13,7 @@ site:
   # Future cutover: after the new hostname resolves to the edge load balancer,
   # change only this value. Routing, TLS, and application identity follow it.
   # See docs/hostname/README.md.
-  primaryHost: wikiapiary.dobriy.ai
+  primaryHost: wikiapiary.com
   additionalHosts:
     - dev.wikiapiary.com
 
