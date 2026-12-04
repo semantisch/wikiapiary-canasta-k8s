@@ -220,6 +220,11 @@ ingress:
     # hostname change. The primary host and mirrors are added automatically.
     tlsHosts: []
     tlsSecretName: ""
+    acmeSolver:
+      enabled: false
+      ingressNamespace: ingress-nginx
+      # Host-network ingress controllers also use node or overlay gateway IPs.
+      sourceCIDRs: []
     annotations: {}
   certManager:
     enabled: false

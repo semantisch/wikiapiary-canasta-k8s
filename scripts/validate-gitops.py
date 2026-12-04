@@ -20,6 +20,7 @@ HOST_PATTERN = re.compile(
     r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$"
 )
 CUTOVER_HOST = "wikiapiary.com"
+PREVIOUS_HOST = "wikiapiary.dobriy.ai"
 
 
 class UniqueKeyLoader(yaml.SafeLoader):
@@ -524,12 +525,12 @@ def render_cutover(
     tls_hosts: list[str],
     current_documents: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    # The helper orders the new primary first, then site mirrors, then retained
-    # TLS aliases (including the former primary).
-    cutover_hosts = list(dict.fromkeys([CUTOVER_HOST, *hosts[1:], hosts[0]]))
-    cutover_tls_hosts = list(
-        dict.fromkeys([CUTOVER_HOST, *tls_hosts[1:], tls_hosts[0]])
-    )
+    # Once production uses CUTOVER_HOST, exercise the reverse transition.
+    # Rendering the same host twice cannot test whether pods will roll out.
+    target_host = PREVIOUS_HOST if hosts[0] == CUTOVER_HOST else CUTOVER_HOST
+    target_values = load_one(root / "values/prod.yaml")
+    target_values["site"]["primaryHost"] = target_host
+    _, cutover_hosts, cutover_tls_hosts = validate_site_values(target_values)
     command = [
         "helm",
         "template",
@@ -538,7 +539,7 @@ def render_cutover(
         "-f",
         str(root / "values/prod.yaml"),
         "--set-string",
-        f"site.primaryHost={CUTOVER_HOST}",
+        f"site.primaryHost={target_host}",
     ]
     result = subprocess.run(command, check=False, text=True, capture_output=True)
     if result.returncode != 0:
@@ -547,7 +548,7 @@ def render_cutover(
         rendered.write(result.stdout)
         rendered.flush()
         documents = load_documents(Path(rendered.name))
-    validate_rendered(documents, CUTOVER_HOST, cutover_hosts, cutover_tls_hosts)
+    validate_rendered(documents, target_host, cutover_hosts, cutover_tls_hosts)
     current_caddy = find_one(current_documents, "Deployment", "-caddy")
     cutover_caddy = find_one(documents, "Deployment", "-caddy")
     current_checksum = current_caddy["spec"]["template"]["metadata"]["annotations"].get(
@@ -600,7 +601,7 @@ def main() -> None:
     render_cutover(root, hosts, tls_hosts, rendered_documents)
     print(
         f"GitOps validation passed: primary={primary}, hosts={','.join(hosts)}, "
-        f"tested-primaryHost-only-cutover={CUTOVER_HOST}"
+        f"tested-primaryHost-only-cutover={PREVIOUS_HOST if primary == CUTOVER_HOST else CUTOVER_HOST}"
     )
 
 
