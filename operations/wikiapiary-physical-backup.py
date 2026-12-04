@@ -11,6 +11,18 @@ import shlex
 import subprocess
 
 
+def verified_snapshot(snapshots, source_id):
+    # restic versions can report the source snapshot using its short ID.
+    if len(source_id) < 8:
+        raise RuntimeError('Invalid source snapshot ID')
+    matches = [s for s in snapshots if 'wikiapiary-db-verified' in s.get('tags', [])
+               and any(identifier.startswith(source_id)
+                       for identifier in (s.get('original', ''), s['id']))]
+    if len(matches) != 1:
+        raise RuntimeError('Cannot identify the retagged verified snapshot uniquely')
+    return matches[0]['id']
+
+
 def stream(source, destination, log):
     """Never acknowledge a truncated source merely because its upload succeeded."""
     a = subprocess.Popen(source, stdout=subprocess.PIPE, stderr=log)
@@ -80,10 +92,7 @@ mariadb-backup --defaults-extra-file="$conf" --backup --stream=xbstream --parall
         # Retagging rewrites the snapshot object and therefore changes its ID.
         snapshots = json.loads(subprocess.check_output(restic+['snapshots','--json',
             '--tag','wikiapiary-db-verified','--host','wikiapiary-db']))
-        verified = [s for s in snapshots if s.get('original') == snapshot or s['id'] == snapshot]
-        if len(verified) != 1:
-            raise RuntimeError('Cannot identify the retagged verified snapshot')
-        receipt.update(snapshot_id=verified[0]['id'], source_snapshot_id=snapshot,
+        receipt.update(snapshot_id=verified_snapshot(snapshots, snapshot), source_snapshot_id=snapshot,
                        filename=filename, completed_at=datetime.now(timezone.utc).isoformat())
         target = directory/(stamp+'.json')
         target.write_text(json.dumps(receipt,indent=2)+'\n')

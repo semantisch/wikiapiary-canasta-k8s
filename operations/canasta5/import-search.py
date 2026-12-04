@@ -19,6 +19,8 @@ def main(args):
 
     def request(method, path, **kwargs):
         response = session.request(method, origin+path, timeout=90, **kwargs)
+        if not response.ok:
+            raise RuntimeError(f'{method} {path}: {response.status_code}: {response.text[:2000]}')
         response.raise_for_status()
         return response.json()
 
@@ -45,13 +47,24 @@ def main(args):
         created, existing = 0, 0
         for offset in range(0, len(documents), 100):
             batch = documents[offset:offset+100]
-            body = ''.join(json.dumps({'create': {'_index': index, '_id': d['_id'],
+            current = request('POST', '/'+index+'/_mget', json={'ids': [d['_id'] for d in batch]})['docs']
+            missing = []
+            for expected, actual in zip(batch, current):
+                assert actual['_id'] == expected['_id']
+                if actual.get('found'):
+                    assert actual['_source'] == expected['_source'], 'Refusing to overwrite an existing different search document'
+                    existing += 1
+                else:
+                    missing.append(expected)
+            # External versions protect newer writes racing with this restore.
+            # OpenSearch does not support external versioning with create.
+            body = ''.join(json.dumps({'index': {'_index': index, '_id': d['_id'],
                           'version': d['_version'], 'version_type': 'external'}})+'\n'
-                          +json.dumps(d['_source'], ensure_ascii=False)+'\n' for d in batch)
-            result = request('POST', '/_bulk', data=body.encode(), headers={'Content-Type':'application/x-ndjson'})
-            assert len(result['items']) == len(batch)
+                          +json.dumps(d['_source'], ensure_ascii=False)+'\n' for d in missing)
+            result = request('POST', '/_bulk', data=body.encode(), headers={'Content-Type':'application/x-ndjson'}) if missing else {'items':[]}
+            assert len(result['items']) == len(missing)
             for item in result['items']:
-                status = item['create']['status']
+                status = item['index']['status']
                 if status == 201:
                     created += 1
                 elif status == 409:

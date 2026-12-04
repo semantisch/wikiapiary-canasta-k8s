@@ -85,7 +85,9 @@ print('Durable updater receipt confirmed, comparing content and semantic identit
 after = inventory('rc2-migrator', 'database-after')
 assert before['content'] == after['content'], (before['content'], after['content'])
 assert before['hash_samples'] == after['hash_samples'], 'Semantic identity sample changed'
+assert before['search_samples'] == after['search_samples'], 'Full-text index content sample changed'
 receipt = {'schema_update_seconds': time.time()-started, 'content_counts_unchanged': True,
-           'semantic_identity_samples_unchanged': len(after['hash_samples']), 'runtime': after['generator']}
+           'semantic_identity_samples_unchanged': len(after['hash_samples']),
+           'search_content_samples_unchanged': len(after['search_samples']), 'runtime': after['generator']}
 (OUT/'staging-schema-receipt.json').write_text(json.dumps(receipt, indent=2)+'\n')
 print(json.dumps(receipt), flush=True)

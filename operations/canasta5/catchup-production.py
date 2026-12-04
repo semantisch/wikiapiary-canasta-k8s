@@ -11,7 +11,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/'artifacts'
 K = ['kubectl', '--kubeconfig', '/home/vanya/.kube/dobriyai-hosting.yaml',
-     '--server=https://2.28.38.15:6443', '--request-timeout=12s', '-n', 'canasta-wikiapiary-live']
+     '--server=https://46.224.168.43:6443', '--request-timeout=12s', '-n', 'canasta-wikiapiary-live']
 
 
 def get(*args):
@@ -40,17 +40,33 @@ def main(args):
         writers = ('-web','-jobrunner','semantic-outbox','cache-rewarm-worker')
         for item in deployments:
             if item['metadata']['name'].endswith(writers):
+                if args.readonly_web and item['metadata']['name'].endswith('-web'):
+                    continue
                 assert item['spec']['replicas'] == 0 and item['status'].get('replicas',0) == 0, item['metadata']['name']
         assert not get('get','jobs')['items'] or all(j['status'].get('active',0)==0 for j in get('get','jobs')['items'])
         for unit in ['wikibees-manager.service','wikibees-identities.service','wikibees-index-metadata.service']:
             status = subprocess.run(['systemctl','is-active',unit],capture_output=True,text=True)
             assert status.stdout.strip() in ('inactive','failed'), unit
+        if args.readonly_web:
+            old_image = 'ghcr.io/canastawiki/canasta:3.5.34@sha256:4f80bcc051a55cd58a28a53406494bb0ada0907292444d10394d453b89b75a0a'
+            readers = get('get','pods','-l','app.kubernetes.io/component=web')['items']
+            assert readers
+            probe = "echo json_encode(['readonly'=>(bool)$GLOBALS['wgReadOnly'],'jobs'=>getenv('MW_ENABLE_JOB_RUNNER'),'db'=>$GLOBALS['wgDBserver']]) . \"\\n\";\n"
+            for pod in readers:
+                assert pod['spec']['containers'][0]['image'] == old_image
+                result = subprocess.run(K+['exec','-i',pod['metadata']['name'],'-c','web','--','sh','-c',
+                    'cd /var/www/mediawiki/w && php maintenance/run.php eval --wiki=main'],input=probe,text=True,capture_output=True,check=True)
+                observed = next(json.loads(line) for line in result.stdout.splitlines() if line.startswith('{'))
+                assert observed == {'readonly':True,'jobs':'false','db':'db-canasta3'}, observed
+            readonly = subprocess.check_output(K+['exec','canasta-wikiapiary-live-db-0','-c','db','--','sh','-c',
+                'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mariadb -uroot -N -B -e "SELECT @@global.read_only"'],text=True)
+            assert readonly.strip() == '1', 'Original database must reject application writes'
     cid = db_status['containerID'].split('://')[1]
     dest_cid = target['status']['containerStatuses'][0]['containerID'].split('://')[1]
     volume = next(v for v in target['spec']['volumes'] if v['name']=='data')
     pvc = get('get','pvc',volume['persistentVolumeClaim']['claimName'])
     mount = '/var/lib/kubelet/pods/'+target['metadata']['uid']+'/volumes/kubernetes.io~csi/'+pvc['spec']['volumeName']+'/mount'
-    checkpoints = subprocess.check_output(K+['exec','canasta5-db-restore','--','cat','/restore/data/xtrabackup_checkpoints'],text=True)
+    checkpoints = subprocess.check_output(K+['exec','canasta5-db-restore','--','cat','/restore/data/mariadb_backup_checkpoints'],text=True)
     checkpoint = dict(line.split(' = ',1) for line in checkpoints.strip().splitlines())
     assert checkpoint['backup_type'] in ('log-applied','full-prepared'), checkpoint
     lsn = int(checkpoint['to_lsn'])
@@ -118,7 +134,7 @@ mariadb-backup --defaults-extra-file="$conf" --backup --stream=xbstream --parall
                          '--use-memory=1G','--target-dir=/restore/data','--incremental-dir=/restore/'+name],
                        stdout=log,stderr=log,check=True)
     subprocess.run(K+['exec','canasta5-db-restore','--','sh','-c','chown -R mysql:mysql /restore/data && chmod 700 /restore/data'],check=True)
-    updated = subprocess.check_output(K+['exec','canasta5-db-restore','--','cat','/restore/data/xtrabackup_checkpoints'],text=True)
+    updated = subprocess.check_output(K+['exec','canasta5-db-restore','--','cat','/restore/data/mariadb_backup_checkpoints'],text=True)
     result = {'phase':args.phase,'from_lsn':lsn,'checkpoints':updated,'archive_sha256':digest.hexdigest(),
               'archive_bytes':size,'snapshot_id':summary['snapshot_id'],'filename':'/wikiapiary/'+name+'.xb.zst',
               'prepared':True,'started':False,'completed_at':time.time()}
@@ -130,4 +146,5 @@ mariadb-backup --defaults-extra-file="$conf" --backup --stream=xbstream --parall
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--phase',choices=['intermediate','final'],required=True)
+    parser.add_argument('--readonly-web',action='store_true',help='Keep only verified old-runtime read-only web pods serving during the final checkpoint')
     main(parser.parse_args())
