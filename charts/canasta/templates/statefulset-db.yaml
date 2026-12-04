@@ -82,28 +82,28 @@ spec:
           startupProbe:
             exec:
               command:
-                - mariadb-admin
-                - ping
-                - -h
-                - localhost
+                - sh
+                - -ec
+                - 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mariadb --protocol=TCP --skip-ssl --host=127.0.0.1 --user=root --connect-timeout=3 --batch --skip-column-names --execute="SELECT 1" >/dev/null'
             initialDelaySeconds: 10
+            timeoutSeconds: 5
             periodSeconds: 5
             failureThreshold: 30
           readinessProbe:
             exec:
               command:
-                - mariadb-admin
-                - ping
-                - -h
-                - localhost
+                - sh
+                - -ec
+                - 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mariadb --protocol=TCP --skip-ssl --host=127.0.0.1 --user=root --connect-timeout=3 --batch --skip-column-names --execute="SELECT 1" >/dev/null'
+            timeoutSeconds: 5
             periodSeconds: 10
           livenessProbe:
             exec:
               command:
-                - mariadb-admin
-                - ping
-                - -h
-                - localhost
+                - sh
+                - -ec
+                - 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mariadb --protocol=TCP --skip-ssl --host=127.0.0.1 --user=root --connect-timeout=3 --batch --skip-column-names --execute="SELECT 1" >/dev/null'
+            timeoutSeconds: 5
             periodSeconds: 30
             failureThreshold: 3
       volumes:

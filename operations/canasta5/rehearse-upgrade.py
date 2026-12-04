@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Upgrade only the restored staging database and preserve comparison evidence."""
 import json
+import copy
+import yaml
 from pathlib import Path
 import subprocess
 import time
@@ -39,14 +41,47 @@ run(['wait', '--for=condition=Ready', 'pod/canasta-wikiapiary-rc2-db-0', '--time
 run(['exec', 'canasta-wikiapiary-rc2-db-0', '--', 'sh', '-c',
      'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mariadb -uroot -e "SET GLOBAL max_statement_time=0"'])
 print('Capturing old-runtime content counts and 200 semantic identity samples', flush=True)
-before = inventory('rc2-baseline', 'database-before')
+before = json.loads((OUT/'database-before.json').read_text()) if (OUT/'database-before.json').exists() else inventory('rc2-baseline', 'database-before')
 started = time.time()
-print('Running the native MediaWiki and extension schema updater on staging', flush=True)
-with (OUT/'staging-update.log').open('wb') as log:
-    run(['exec', 'rc2-migrator', '-c', 'web', '--', 'runuser', '-u', 'www-data', '--',
-         'sh', '-c', 'cd /var/www/mediawiki/w && php maintenance/run.php update --wiki=main --quick --skip-optimize'],
-        stdout=log, stderr=log)
-print('Native updater completed, comparing content and semantic identities', flush=True)
+print('Running the native updater as a durable Kubernetes Job', flush=True)
+pod = yaml.safe_load((OUT/'migrator.yaml').read_text())
+spec = copy.deepcopy(pod['spec'])
+spec['restartPolicy'] = 'Never'
+spec['automountServiceAccountToken'] = False
+container = spec['containers'][0]
+container['command'] = ['/bin/bash','-c']
+container['args'] = ["""set -eu
+/create-symlinks.sh
+mkdir -p /mediawiki/cache/main
+chown -R www-data:www-data /mediawiki/config /mediawiki/cache
+cd /var/www/mediawiki/w
+set +e
+runuser -u www-data -- php maintenance/run.php update --wiki=main --quick --skip-optimize > /upgrade/staging-schema-job.log 2>&1
+result=$?
+printf '%s\\n' "$result" > /upgrade/staging-schema-job.exit.tmp
+mv /upgrade/staging-schema-job.exit.tmp /upgrade/staging-schema-job.exit
+exit "$result"
+"""]
+container['volumeMounts'].append({'name':'rc2-data','mountPath':'/upgrade','subPath':'operations'})
+job = {'apiVersion':'batch/v1','kind':'Job','metadata':{'name':'rc2-schema-upgrade','namespace':'canasta-wikiapiary-rc2'},
+       'spec':{'backoffLimit':0,'template':{'metadata':{'labels':{'app':'wikiapiary-schema-upgrade'}},'spec':spec}}}
+(OUT/'staging-schema-job.yaml').write_text(yaml.safe_dump(job,sort_keys=False))
+run(['apply','-f',str(OUT/'staging-schema-job.yaml')])
+while True:
+    try:
+        status = json.loads(subprocess.check_output(K+['get','job','rc2-schema-upgrade','-o','json']))['status']
+    except subprocess.CalledProcessError:
+        time.sleep(15)
+        continue
+    if status.get('failed'):
+        raise RuntimeError('Native updater job failed, inspect the durable log before retrying')
+    if status.get('succeeded'):
+        break
+    time.sleep(15)
+run(['cp','rc2-storage:/stage/operations/staging-schema-job.log',str(OUT/'staging-update-complete.log')])
+result = run(['exec','rc2-storage','--','cat','/stage/operations/staging-schema-job.exit'],capture_output=True,text=True)
+assert result.stdout.strip() == '0'
+print('Durable updater receipt confirmed, comparing content and semantic identities', flush=True)
 after = inventory('rc2-migrator', 'database-after')
 assert before['content'] == after['content'], (before['content'], after['content'])
 assert before['hash_samples'] == after['hash_samples'], 'Semantic identity sample changed'

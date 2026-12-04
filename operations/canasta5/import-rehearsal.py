@@ -33,9 +33,20 @@ def revisions(oid):
 
 
 async def main():
+    import pymysql
+    import requests
     assert CONFIG['endpoint'].startswith('https://localhost:4296/')
     metrics = json.loads(Path(CONFIG['mysql_credentials_file']).read_text())
     assert metrics['host'] == '127.0.0.1' and metrics['port'] == 43306
+    with pymysql.connect(**metrics,connect_timeout=10) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT @@hostname')
+            assert cursor.fetchone()[0] == 'canasta-wikiapiary-rc2-db-0'
+    response = requests.post(CONFIG['endpoint'],data={'action':'query','meta':'siteinfo','format':'json'},
+                             verify=os.environ['SSL_CERT_FILE'],timeout=30)
+    response.raise_for_status()
+    general = response.json()['query']['general']
+    assert general['server'] == 'https://localhost:4296' and general['generator'].startswith('MediaWiki 1.47.')
     results = []
     for source_id in FIXTURES:
         fixture_path = PRIVATE/('import-rehearsal-'+source_id+'.json')
@@ -45,6 +56,10 @@ async def main():
             original = json.loads((PRIVATE/(source_id+'.json')).read_text())
             observation = deepcopy(original['observation'])
             observation['checked_at'] = datetime.now(timezone.utc).isoformat()
+            for component in observation['components'].values():
+                if component.get('fresh'):
+                    component['checked_at'] = observation['checked_at']
+                    component['observed_at'] = observation['checked_at']
             observation['components']['general']['data']['sitename'] += ' (isolated upgrade validation)'
             observation['components']['statistics']['data']['pages'] += 1
             oid = hashlib.sha256(json.dumps(observation,sort_keys=True).encode()).hexdigest()

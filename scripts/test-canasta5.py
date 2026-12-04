@@ -43,6 +43,11 @@ class Canasta5Wiring(unittest.TestCase):
         self.assertEqual(mounts['/var/lib/mysql-temp']['name'],'db-data')
         self.assertIn('--tmpdir=/var/lib/mysql-temp',spec['containers'][0]['args'])
         self.assertEqual(spec['initContainers'][0]['name'],'prepare-database-temporary-files')
+        for kind in ('startupProbe','readinessProbe','livenessProbe'):
+            command = ' '.join(spec['containers'][0][kind]['exec']['command'])
+            self.assertIn('--protocol=TCP',command)
+            self.assertIn('SELECT 1',command)
+            self.assertNotIn('mariadb-admin',command)
 
     def test_opensearch_is_private_and_persistent(self):
         search = self.resource('StatefulSet','-opensearch')
