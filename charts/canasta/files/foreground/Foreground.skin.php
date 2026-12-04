@@ -1,4 +1,8 @@
 <?php
+use MediaWiki\Linker\Linker;
+use MediaWiki\Parser\Sanitizer;
+use MediaWiki\Skin\BaseTemplate;
+use MediaWiki\Skin\Skin;
 
 /**
  * WikiApiary native variant of the Foreground skin.
@@ -8,7 +12,10 @@
  * @ingroup Skins
  */
 class foregroundTemplate extends BaseTemplate {
-	private function renderLegacyFooterIcon( array $icon ) {
+	private function renderLegacyFooterIcon( $icon ) {
+		if ( is_string( $icon ) ) {
+			return $this->getSkin()->makeFooterIcon( $icon );
+		}
 		$url = htmlspecialchars( $icon['url'] ?? '#', ENT_QUOTES );
 		$src = htmlspecialchars( $icon['src'] ?? '', ENT_QUOTES );
 		$alt = htmlspecialchars( $icon['alt'] ?? '', ENT_QUOTES );
@@ -267,10 +274,17 @@ class foregroundTemplate extends BaseTemplate {
 					</div>
 					<div id="footer-right-icons" class="<?php echo $footerRightClass;?>">
 					<ul id="poweredby">
-						<?php foreach ( $this->getFooterIcons( $poweredbyType ) as $blockName => $footerIcons ) { ?>
+						<?php
+						$footerIconsForDisplay = $this->get( 'footericons' ) ?? [];
+						if ( $poweredbyType === 'nocopyright' ) {
+							unset( $footerIconsForDisplay['copyright'] );
+						}
+						foreach ( $footerIconsForDisplay as $blockName => $footerIcons ) { ?>
 							<?php if ( $blockName === 'poweredbysmw' ) { continue; } ?>
 							<li class="<?php echo $blockName ?>"><?php foreach ( $footerIcons as $icon ) { ?>
-								<?php echo $this->renderLegacyFooterIcon( $icon ); ?>
+								<?php
+								if ( $poweredbyType === 'icononly' && !is_string( $icon ) && !isset( $icon['src'] ) ) { continue; }
+								echo $this->renderLegacyFooterIcon( $icon ); ?>
 								<?php } ?>
 							</li>
 						<?php } ?>

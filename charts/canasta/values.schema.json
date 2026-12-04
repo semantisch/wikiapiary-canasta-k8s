@@ -65,6 +65,22 @@
         },
         "additionalProperties": false
       }
+    },
+    "phpRuntime": {
+      "type": "object",
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "enum": [
+            "8.2",
+            "8.4"
+          ]
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

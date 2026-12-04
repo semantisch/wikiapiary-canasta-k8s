@@ -78,7 +78,7 @@ spec:
               /create-symlinks.sh
               mkdir -p /mediawiki/cache/main && chown -R www-data:www-data /mediawiki/cache || true
               while true; do
-                php maintenance/runJobs.php {{ .Values.jobrunner.runJobsArgs }}
+                php maintenance/run.php runJobs {{ .Values.jobrunner.runJobsArgs }}
                 sleep 5
               done
           # See deployment-web.yaml for the full explanation of the
@@ -160,7 +160,7 @@ spec:
               mountPath: /warm-cache
             {{- if .Values.phpSessions.enabled }}
             - name: php-sessions
-              mountPath: /etc/php/8.2/cli/conf.d/99-wikiapiary-sessions.ini
+              mountPath: /etc/php/{{ $.Values.phpRuntime.version }}/cli/conf.d/99-wikiapiary-sessions.ini
               subPath: 99-wikiapiary-sessions.ini
             {{- end }}
           {{- with .Values.jobrunner.resources }}

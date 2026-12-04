@@ -213,18 +213,18 @@ spec:
             - name: override-bin
               mountPath: /override-bin
             - name: php-runtime
-              mountPath: /etc/php/8.2/fpm/pool.d/zz-wikiapiary-runtime.conf
+              mountPath: /etc/php/{{ $.Values.phpRuntime.version }}/fpm/pool.d/zz-wikiapiary-runtime.conf
               subPath: zz-wikiapiary-runtime.conf
               readOnly: true
             {{- if .Values.phpSessions.enabled }}
             - name: php-sessions
-              mountPath: /etc/php/8.2/apache2/conf.d/99-wikiapiary-sessions.ini
+              mountPath: /etc/php/{{ $.Values.phpRuntime.version }}/apache2/conf.d/99-wikiapiary-sessions.ini
               subPath: 99-wikiapiary-sessions.ini
             - name: php-sessions
-              mountPath: /etc/php/8.2/fpm/conf.d/99-wikiapiary-sessions.ini
+              mountPath: /etc/php/{{ $.Values.phpRuntime.version }}/fpm/conf.d/99-wikiapiary-sessions.ini
               subPath: 99-wikiapiary-sessions.ini
             - name: php-sessions
-              mountPath: /etc/php/8.2/cli/conf.d/99-wikiapiary-sessions.ini
+              mountPath: /etc/php/{{ $.Values.phpRuntime.version }}/cli/conf.d/99-wikiapiary-sessions.ini
               subPath: 99-wikiapiary-sessions.ini
             {{- end }}
           {{- with .Values.web.resources }}

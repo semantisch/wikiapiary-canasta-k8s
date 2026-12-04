@@ -13,7 +13,7 @@
     "type": "skin",
     "ValidSkinNames": {
         "foreground": {
-            "class": "SkinTemplate",
+            "class": "MediaWiki\\Skin\\SkinTemplate",
             "args": [
                 {
                     "name": "foreground",
