@@ -7,6 +7,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/'artifacts'
+OUT.mkdir(exist_ok=True)
 documents = list(yaml.safe_load_all(subprocess.check_output([
     'helm','template','canasta-wikiapiary',str(ROOT/'charts/canasta'),
     '-f',str(ROOT/'values/prod.yaml'),'-f',str(ROOT/'values/canasta5-rc2.yaml')],text=True)))
@@ -31,6 +32,11 @@ $wgPingback = false;
         resource['data'].update(MW_ENABLE_JOB_RUNNER='false',MW_ENABLE_SITEMAP='false')
     if name.endswith('-db-config'):
         resource['data']['my.cnf'] = resource['data']['my.cnf'].replace('innodb_buffer_pool_size = 6G','innodb_buffer_pool_size = 4G')
+        resource['data']['my.cnf'] += '\nmyisam_sort_buffer_size = 1G\n'
+
+configmaps['upgrade-tools'] = {'apiVersion':'v1','kind':'ConfigMap',
+    'metadata':{'name':'canasta5-upgrade-tools','namespace':namespace},
+    'data':{'prepare-search-migration.php':(ROOT/'operations/canasta5/prepare-search-migration.php').read_text()}}
 
 
 def private_spec(kind, suffix):
@@ -84,6 +90,7 @@ container['args'] = ['''set -eu
 mkdir -p /mediawiki/cache/main
 chown -R www-data:www-data /mediawiki/config /mediawiki/cache
 cd /var/www/mediawiki/w
+printf "require '/upgrade-tools/prepare-search-migration.php';\\n" | php maintenance/run.php eval --wiki=main > /upgrade/production-search-preparation.log 2>&1
 set +e
 runuser -u www-data -- php maintenance/run.php update --wiki=main --quick --skip-optimize > /upgrade/production-schema.log 2>&1
 result=$?
@@ -95,7 +102,9 @@ for key in ('startupProbe','readinessProbe','livenessProbe','lifecycle'):
     container.pop(key,None)
 container['resources'] = {'requests':{'cpu':'250m','memory':'512Mi'},'limits':{'cpu':'2','memory':'2Gi'}}
 container['volumeMounts'].append({'name':'upgrade-log','mountPath':'/upgrade','subPath':'operations'})
+container['volumeMounts'].append({'name':'upgrade-tools','mountPath':'/upgrade-tools','readOnly':True})
 web['volumes'].append({'name':'upgrade-log','persistentVolumeClaim':{'claimName':'wikiapiary-db-canasta5'}})
+web['volumes'].append({'name':'upgrade-tools','configMap':{'name':'canasta5-upgrade-tools'}})
 job = {'apiVersion':'batch/v1','kind':'Job','metadata':{'name':'canasta5-production-schema','namespace':namespace},
        'spec':{'backoffLimit':0,'template':{'metadata':{'labels':{'app':'wikiapiary-canasta5-updater'}},'spec':web}}}
 assert database['spec']['volumes'][0]['persistentVolumeClaim']['claimName'] == 'wikiapiary-db-canasta5'

@@ -66,6 +66,29 @@ class Canasta5Wiring(unittest.TestCase):
         self.assertIn('$wgUseParsoidParser = false;',settings)
         self.assertIn('/wiki/Special:URIResolver/',web['settings--global--04LegacyExtensions.php'])
 
+    def test_candidate_cannot_receive_public_traffic_or_change_old_shared_files(self):
+        subprocess.run(['python3',str(ROOT/'operations/canasta5/render-production-candidate.py')],check=True,capture_output=True)
+        service, database = list(yaml.safe_load_all((ROOT/'artifacts/candidate-database.yaml').read_text()))
+        self.assertEqual(service['metadata']['name'],'db-canasta5')
+        self.assertEqual(service['spec']['selector'],{'app':'wikiapiary-canasta5-candidate-db'})
+        self.assertEqual(database['metadata']['labels'],service['spec']['selector'])
+        self.assertEqual(database['spec']['volumes'][0]['persistentVolumeClaim']['claimName'],'wikiapiary-db-canasta5')
+        job = yaml.safe_load((ROOT/'artifacts/candidate-schema-job.yaml').read_text())
+        self.assertNotIn('app.kubernetes.io/component',job['spec']['template']['metadata']['labels'])
+        spec = job['spec']['template']['spec']
+        container = spec['containers'][0]
+        volumes = {v['name']:v for v in spec['volumes']}
+        mounts = {m['name']:m for m in container['volumeMounts']}
+        self.assertEqual(volumes['user-extensions']['persistentVolumeClaim']['claimName'],'wikiapiary-db-canasta5')
+        self.assertEqual(mounts['user-extensions']['subPath'],'candidate-extensions')
+        self.assertIn('emptyDir',volumes['cache-warm'])
+        for name in ('images','user-extensions','user-skins','public-assets'):
+            self.assertTrue(mounts[name]['readOnly'])
+        self.assertFalse(any('secretRef' in x for x in container['envFrom']))
+        configs = list(yaml.safe_load_all((ROOT/'artifacts/candidate-configmaps.yaml').read_text()))
+        web = next(c['data'] for c in configs if c['metadata']['name'].endswith('-web-config-candidate'))
+        self.assertIn("$wgCachePrefix = 'wikiapiary_canasta5_candidate';",web['settings--wikis--main--99UpgradeReadOnly.php'])
+
 
 if __name__ == '__main__':
     unittest.main()

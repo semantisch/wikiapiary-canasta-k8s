@@ -6,9 +6,13 @@ import json
 import pathlib
 import requests
 import time
+import argparse
 
 root = pathlib.Path(__file__).resolve().parents[2]
-directory = root / 'artifacts/search-export'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--directory',type=pathlib.Path,default=root/'artifacts/search-export')
+args = parser.parse_args()
+directory = args.directory
 directory.mkdir(exist_ok=True)
 session = requests.Session()
 session.trust_env = False

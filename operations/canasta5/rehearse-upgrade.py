@@ -10,8 +10,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'artifacts'
 K = ['kubectl', '--kubeconfig', '/home/vanya/.kube/dobriyai-hosting.yaml',
-     '--server=https://2.28.38.15:6443', '--request-timeout=12s',
+     '--server=https://46.224.168.43:6443', '--request-timeout=12s',
      '-n', 'canasta-wikiapiary-rc2']
+JOB_NAME = 'rc2-schema-upgrade-combined'
 
 
 def run(args, **kw):
@@ -55,21 +56,27 @@ container['args'] = ["""set -eu
 mkdir -p /mediawiki/cache/main
 chown -R www-data:www-data /mediawiki/config /mediawiki/cache
 cd /var/www/mediawiki/w
+printf "require '/upgrade-tools/prepare-search-migration.php';\\n" | php maintenance/run.php eval --wiki=main > /upgrade/staging-search-preparation.log 2>&1
 set +e
-runuser -u www-data -- php maintenance/run.php update --wiki=main --quick --skip-optimize > /upgrade/staging-schema-job.log 2>&1
+runuser -u www-data -- php maintenance/run.php update --wiki=main --quick --skip-optimize > /upgrade/staging-schema-combined.log 2>&1
 result=$?
-printf '%s\\n' "$result" > /upgrade/staging-schema-job.exit.tmp
-mv /upgrade/staging-schema-job.exit.tmp /upgrade/staging-schema-job.exit
+printf '%s\\n' "$result" > /upgrade/staging-schema-combined.exit.tmp
+mv /upgrade/staging-schema-combined.exit.tmp /upgrade/staging-schema-combined.exit
 exit "$result"
 """]
 container['volumeMounts'].append({'name':'rc2-data','mountPath':'/upgrade','subPath':'operations'})
-job = {'apiVersion':'batch/v1','kind':'Job','metadata':{'name':'rc2-schema-upgrade','namespace':'canasta-wikiapiary-rc2'},
+container['volumeMounts'].append({'name':'upgrade-tools','mountPath':'/upgrade-tools','readOnly':True})
+spec['volumes'].append({'name':'upgrade-tools','configMap':{'name':'rc2-upgrade-tools'}})
+config = {'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':'rc2-upgrade-tools','namespace':'canasta-wikiapiary-rc2'},
+          'data':{'prepare-search-migration.php':(ROOT/'operations/canasta5/prepare-search-migration.php').read_text()}}
+run(['apply','-f','-'],input=json.dumps(config),text=True)
+job = {'apiVersion':'batch/v1','kind':'Job','metadata':{'name':JOB_NAME,'namespace':'canasta-wikiapiary-rc2'},
        'spec':{'backoffLimit':0,'template':{'metadata':{'labels':{'app':'wikiapiary-schema-upgrade'}},'spec':spec}}}
 (OUT/'staging-schema-job.yaml').write_text(yaml.safe_dump(job,sort_keys=False))
 run(['apply','-f',str(OUT/'staging-schema-job.yaml')])
 while True:
     try:
-        status = json.loads(subprocess.check_output(K+['get','job','rc2-schema-upgrade','-o','json']))['status']
+        status = json.loads(subprocess.check_output(K+['get','job',JOB_NAME,'-o','json']))['status']
     except subprocess.CalledProcessError:
         time.sleep(15)
         continue
@@ -78,8 +85,8 @@ while True:
     if status.get('succeeded'):
         break
     time.sleep(15)
-run(['cp','rc2-storage:/stage/operations/staging-schema-job.log',str(OUT/'staging-update-complete.log')])
-result = run(['exec','rc2-storage','--','cat','/stage/operations/staging-schema-job.exit'],capture_output=True,text=True)
+run(['cp','rc2-storage:/stage/operations/staging-schema-combined.log',str(OUT/'staging-update-complete.log')])
+result = run(['exec','rc2-storage','--','cat','/stage/operations/staging-schema-combined.exit'],capture_output=True,text=True)
 assert result.stdout.strip() == '0'
 print('Durable updater receipt confirmed, comparing content and semantic identities', flush=True)
 after = inventory('rc2-migrator', 'database-after')

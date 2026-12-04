@@ -6,6 +6,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/'artifacts'
+OUT.mkdir(exist_ok=True)
 values = yaml.safe_load((ROOT/'values/prod.yaml').read_text())
 assert values['image']['tag'] == '3.5.34@sha256:4f80bcc051a55cd58a28a53406494bb0ada0907292444d10394d453b89b75a0a'
 values['phpRuntime'] = {'version':'8.2'}

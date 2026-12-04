@@ -27,6 +27,46 @@ Preparation completed on 4 December:
   OpenSearch 3.10.1 service with independent persistent storage. The existing
   Elasticsearch service and index are retained for rollback.
 
+## Rehearsal findings and migration safeguards
+
+The full physical backup was restored and prepared independently on the new
+400 GiB production volume. A subsequent incremental backup was also uploaded,
+read back with a complete SHA-256 comparison, and applied successfully to the
+unopened candidate. The original database remains the live source until the
+final checkpoint. Migration logs and exit receipts are durable files, and
+completion requires a successful Kubernetes Job. An interrupted exec connection
+is not completion evidence.
+
+The default search engine is `SearchMySQL`. Preserve all 1,131,113 search records
+in the restored baseline. CirrusSearch has a separate, smaller index containing
+15,648 documents. Its native OpenSearch schema creation, complete document
+readback and unchanged replay have passed. Do not select CirrusSearch as the
+default while its coverage is smaller. Take a separate final export after
+publication stops, preserving the original rehearsal snapshot.
+
+The native MediaWiki search migration drops `si_page` and then widens `si_title`
+and creates its primary key in separate statements. This rebuilds the large
+MyISAM table repeatedly and leaves an interruption point without either index.
+`prepare-search-migration.php` combines those equivalent operations only inside
+the disposable migration container. It verifies the exact RC2 SQL file hash,
+runtime and private database destination before changing that file. Native
+column definitions, final indexes and updater completion markers are retained.
+It also recognizes a previously completed index drop. The production web image
+is unchanged. During the rehearsal, interrupting the original DROP retained
+the original table and all records, and MariaDB's integrity check passed.
+
+The inventory comparison covers page and revision counts, search records,
+187,651 Website category memberships, 200 semantic identity samples and 200
+search-content hashes. The category exports support both the old `cl_to`
+column and MediaWiki 1.47's normalized `linktarget` schema. Native SMTP capture
+has verified UTF-8 mail delivery without contacting an external recipient.
+
+Production migration uses a private database service and separate extension,
+cache and work-queue paths. The old runtime can serve read-only pages against
+the original database during migration. Database write protection, stopped
+publishers and disabled embedded job runners fence the final checkpoint.
+Existing login sessions have a dedicated before/after continuity check.
+
 ## Verified versions
 
 | Component | Live WikiApiary | Canasta 5.0.0-rc.2 |

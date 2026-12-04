@@ -28,7 +28,7 @@ def main(args):
     assert info['version']['distribution'] == 'opensearch'
     assert info['version']['number'] == '3.10.1'
     receipts = []
-    directory = ROOT/'artifacts/search-export'
+    directory = args.source
     for source in json.loads((directory/'receipt.json').read_text()):
         path = directory/(source['index']+'.jsonl.gz')
         digest, documents = hashlib.sha256(), []
@@ -91,4 +91,5 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--endpoint', required=True)
     parser.add_argument('--environment', choices=['staging','production'], required=True)
+    parser.add_argument('--source',type=Path,default=ROOT/'artifacts/search-export')
     main(parser.parse_args())
