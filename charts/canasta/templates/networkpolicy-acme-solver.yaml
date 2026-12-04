@@ -1,0 +1,27 @@
+{{- if and .Values.ingress.enabled .Values.ingress.edge.enabled .Values.ingress.certManager.enabled .Values.ingress.edge.acmeSolver.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "canasta.fullname" . }}-acme-solver
+  namespace: {{ .Values.ingress.edge.namespace }}
+  labels:
+    {{- include "canasta.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.ingress.edge.acmeSolver.ingressNamespace }}
+        {{- range .Values.ingress.edge.acmeSolver.sourceCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 8089
+{{- end }}

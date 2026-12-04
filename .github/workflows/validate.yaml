@@ -62,6 +62,9 @@ jobs:
       - name: Validate GitOps and primaryHost-only cutover invariants
         run: python3 scripts/validate-gitops.py /tmp/wikiapiary-rendered.yaml
 
+      - name: Test cutover and certificate isolation regressions
+        run: python3 scripts/test-hostname-cutover.py
+
       - name: Validate cache-warmer scripts and behavior
         run: python3 scripts/validate-cache-warmer.py /tmp/wikiapiary-rendered.yaml
 

@@ -13,7 +13,7 @@ site:
   # Future cutover: after the new hostname resolves to the edge load balancer,
   # change only this value. Routing, TLS, and application identity follow it.
   # See docs/hostname/README.md.
-  primaryHost: wikiapiary.dobriy.ai
+  primaryHost: wikiapiary.com
   additionalHosts:
     - dev.wikiapiary.com
 
@@ -238,6 +238,21 @@ ingress:
   edge:
     enabled: true
     nameOverride: wikiapiary-edge
+    acmeSolver:
+      enabled: true
+      ingressNamespace: ingress-nginx
+      # Match the three ingress controller nodes and their overlay gateways.
+      # The policy only opens TCP 8089 on temporary ACME solver pods.
+      sourceCIDRs:
+        - 157.180.80.138/32
+        - 2.28.32.232/32
+        - 2.28.40.167/32
+        - 10.42.9.0/32
+        - 10.42.9.1/32
+        - 10.42.11.0/32
+        - 10.42.11.1/32
+        - 10.42.7.0/32
+        - 10.42.7.1/32
     namespace: bunkerweb
     className: nginx
     # The shared privacy gateway forwards application traffic to BunkerWeb.
