@@ -128,6 +128,14 @@ data:
       SecRule ARGS:action "@streq purge" "t:none,chain"
         SecRule ARGS:titles "@rx ^Newsbin(?:/(?:General|Extensions|Libraries|Skins|Interwikimap|Namespaces|Statistics[ _]snapshot))?$" "t:none,ctl:ruleRemoveTargetById=932160;ARGS:titles"
 
+    # CRS 941310 interprets valid Cyrillic bytes in this reviewed profile's
+    # revision-title list as malformed ASCII. Exempt only this exact profile
+    # and its importer subpages from that one rule, not arbitrary title input.
+    SecRule REQUEST_FILENAME "@streq /w/api.php" "id:1111134,phase:2,pass,nolog,t:none,chain"
+      SecRule ARGS:action "@streq query" "t:none,chain"
+        SecRule ARGS:prop "@streq revisions" "t:none,chain"
+          SecRule ARGS:titles "@rx ^Энциклопедия журнала За рулем(?:/(?:General|Extensions|Libraries|Skins|Interwikimap|Namespaces|Statistics[ _]snapshot))?(?:\|Энциклопедия журнала За рулем(?:/(?:General|Extensions|Libraries|Skins|Interwikimap|Namespaces|Statistics[ _]snapshot))?)*$" "t:none,ctl:ruleRemoveTargetById=941310;ARGS:titles"
+
     # The imported BASE64 profile name is not the base64 executable.
     SecRule REQUEST_FILENAME "@streq /w/index.php" "id:1111133,phase:2,pass,nolog,t:none,chain"
       SecRule ARGS:title "@streq BASE64_Tecnologia_-_Wiki/Whois" "t:none,ctl:ruleRemoveTargetById=932260;ARGS:title"

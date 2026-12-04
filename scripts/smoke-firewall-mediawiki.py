@@ -15,6 +15,7 @@ def cases():
                          "subobject": "", "options": {"dir": None, "lang": "en",
                          "group": None, "offset": None}, "type": "html"})
     benign = [
+        ('Cyrillic revision batch', '/w/api.php', {'action': 'query', 'prop': 'revisions', 'rvprop': 'ids', 'titles': 'Энциклопедия журнала За рулем|Энциклопедия журнала За рулем/General|Энциклопедия журнала За рулем/Extensions', 'format': 'json'}, 'POST'),
         ('Newsbin revision batch', '/w/api.php', {'action': 'query', 'prop': 'revisions', 'rvprop': 'ids', 'titles': 'Newsbin|Newsbin/General|Newsbin/Extensions|Newsbin/Statistics snapshot', 'format': 'json'}, 'GET'),
         ('Newsbin edit title without token', '/w/api.php', {'action': 'edit', 'title': 'Newsbin/Extensions', 'format': 'json'}, 'POST'),
         ('Newsbin purge title', '/w/api.php', {'action': 'purge', 'titles': 'Newsbin/Extensions', 'format': 'json'}, 'POST'),
@@ -57,6 +58,8 @@ def cases():
     for name, path, query, method in benign:
         yield "XSS still denied: " + name, path, {**query, "waf_probe": "<script>alert(1)</script>"}, method, True
     yield "ResourceLoader traversal denied", "/w/load.php", {"modules": "../../etc/passwd"}, "GET", True
+    yield "Cyrillic title XSS still denied", "/w/api.php", {"action": "query", "prop": "revisions", "titles": "Энциклопедия журнала За рулем|<script>alert(1)</script>"}, "POST", True
+    yield "Cyrillic exception excludes other fields", "/w/api.php", {"action": "query", "prop": "revisions", "titles": "Энциклопедия журнала За рулем", "waf_probe": "<script>alert(1)</script>"}, "POST", True
     yield "Revision title SQL injection denied", "/w/api.php", {"action": "query", "prop": "revisions", "titles": "1 UNION SELECT password FROM users--"}, "GET", True
     yield "Edit title SQL injection denied", "/w/api.php", {"action": "edit", "title": "1 UNION SELECT password FROM users--"}, "POST", True
     yield "Database title exception requires revision property", "/w/api.php", {"action": "query", "prop": "info", "titles": "Intranet Movie Database (intranet-movies.wikibase.cloud)"}, "GET", True
