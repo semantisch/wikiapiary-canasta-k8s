@@ -23,10 +23,14 @@ class CacheBackendHandler(BaseHTTPRequestHandler):
     homepage_seed_started = False
     homepage_overlap = False
     homepage_fail = False
+    homepage_disconnect = False
 
     def do_GET(self) -> None:  # noqa: N802 - stdlib callback name
         parsed = urlparse(self.path)
         homepage_forced = parsed.path == "/wiki/Main_Page" and self.headers.get("X-WikiApiary-Force-Refresh") == "1"
+        if homepage_forced and type(self).homepage_disconnect:
+            self.close_connection = True
+            return
         if homepage_forced and type(self).homepage_seed_pending:
             if type(self).homepage_seed_started:
                 type(self).homepage_overlap = True
@@ -357,6 +361,19 @@ def validate(rendered_path: Path) -> None:
             failed_home = next(r for r in failed_report["results"] if r["path"] == "/wiki/Main_Page")
             if failed_home.get("ok") or failed_home.get("skippedUncacheable"):
                 raise RuntimeError("failed homepage refresh must remain retryable and unverified")
+
+            # A transport failure has no HTTP status. Preserve its actual cause
+            # so operators can distinguish an empty response from an HTTP 503.
+            CacheBackendHandler.homepage_disconnect = True
+            disconnected = subprocess.run(["php", str(script_dir / "priority.php")],
+                env=priority_env | {"PRIORITY_PAGES_LIMIT": "1"},
+                capture_output=True, text=True, timeout=30)
+            CacheBackendHandler.homepage_disconnect = False
+            disconnected_report = json.loads((cache_dir / "priority-warm-run.json").read_text())
+            target = disconnected_report["results"][0]["targetResults"][0]
+            if (disconnected.returncode != 1 or target["status"] != 0
+                    or not target.get("transportErrorCode") or not target.get("transportError")):
+                raise RuntimeError("transport failure lost its diagnostic or was marked successful")
 
             worker = scripts["worker.php"]
             # Reproduce a homepage purge waiting behind a large import backlog.

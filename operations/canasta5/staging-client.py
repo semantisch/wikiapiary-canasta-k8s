@@ -16,7 +16,7 @@ ORIGIN = 'https://localhost:4296'
 API = ORIGIN + '/w/api.php'
 PRIVATE = ROOT.parent / 'wikiapiary-canasta5-private-20261204'
 KUBE = ['kubectl', '--kubeconfig', '/home/vanya/.kube/dobriyai-hosting.yaml',
-        '--server=https://2.28.38.15:6443', '--request-timeout=12s',
+        '--server=https://46.224.168.43:6443', '--request-timeout=12s',
         '-n', 'canasta-wikiapiary-rc2']
 
 
@@ -66,11 +66,17 @@ class Rehearsal:
         query = self.api(action='ask', query='[[Category:Website]]|limit=3')
         assert len(query['query']['results']) == 3
         self.record('semantic_query', results=len(query['query']['results']))
+        search = self.api(action='query',list='search',srsearch='VideoLAN',srlimit=5)['query']['search']
+        assert search, 'Existing full-text search has no matching pages'
+        self.record('full_text_search',results=len(search))
         rdf = self.client.get(ORIGIN+'/wiki/Special:ExportRDF/VideoLAN_Wiki', timeout=90)
         rdf.raise_for_status()
         import xml.etree.ElementTree as ET
-        assert ET.fromstring(rdf.content).tag.endswith('RDF')
-        self.record('rdf_export', bytes=len(rdf.content))
+        root = ET.fromstring(rdf.content)
+        assert root.tag.endswith('RDF')
+        namespace = 'http://wikiapiary.com/wiki/Special:URIResolver/'
+        assert any(node.get('{http://www.w3.org/1999/02/22-rdf-syntax-ns#}about','').startswith(namespace) for node in root.iter())
+        self.record('rdf_export', bytes=len(rdf.content),semantic_namespace_preserved=True)
 
     def register(self):
         params = dict(action='createaccount', username=self.user['username'],
@@ -129,7 +135,7 @@ class Rehearsal:
         self.record('email_confirmation', status='PASS', external_delivery=False)
 
     def edit(self):
-        title = 'WikiApiary upgrade rehearsal 20261204'
+        title = 'WikiApiary upgrade rehearsal ' + str(time.time_ns())
         text = 'Isolated upgrade validation.\n[[Canasta rehearsal status::validated]]\n{{#if:1|Parser functions work}}'
         token = self.token()
         first = self.api(action='edit', title=title, text=text, token=token,
@@ -137,7 +143,10 @@ class Rehearsal:
         assert first['result'] == 'Success'
         second = self.api(action='edit', title=title, text=text, token=token, baserevid=first['newrevid'])['edit']
         assert second.get('nochange') is True
-        changed = self.api(action='edit', title=title, text=text+'\nRevision verification.',
+        query_text = '[['+title+']]|?Canasta rehearsal status'
+        warm = self.api(action='ask',query=query_text)
+        assert 'validated' in warm['query']['results'][title]['printouts']['Canasta rehearsal status']
+        changed = self.api(action='edit', title=title, text=text.replace('status::validated','status::updated')+'\nRevision verification.',
                            token=token, baserevid=first['newrevid'])['edit']
         try:
             self.api(action='edit', title=title, text='Stale update must fail', token=token, baserevid=first['newrevid'])
@@ -145,10 +154,11 @@ class Rehearsal:
             assert 'editconflict' in str(error)
         else:
             raise AssertionError('Stale edit unexpectedly succeeded')
-        query = self.api(action='ask', query='[['+title+']]|?Canasta rehearsal status')
+        query = self.api(action='ask', query=query_text)
         values = query['query']['results'][title]['printouts']['Canasta rehearsal status']
-        assert 'validated' in values, values
-        self.record('edits_and_semantics', newrevid=changed['newrevid'], unchanged_noop=True, stale_edit_rejected=True)
+        assert 'updated' in values and 'validated' not in values, values
+        self.record('edits_and_semantics', newrevid=changed['newrevid'], unchanged_noop=True,
+                    stale_edit_rejected=True,warmed_query_cache_invalidated=True)
 
     def upload(self):
         import struct
