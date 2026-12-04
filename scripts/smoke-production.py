@@ -6,12 +6,13 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 from http.client import HTTPException
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode, urlparse, urljoin
 from urllib.request import Request, urlopen
 
 import yaml
@@ -36,6 +37,51 @@ def request_json(url: str) -> tuple[Any, Any]:
             f"{url} returned non-JSON content ({content_type}); "
             "check the edge proxy and application readiness"
         ) from error
+
+
+class SkinAssets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.styles = []
+        self.scripts = []
+        self.logos = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "link" and attrs.get("rel") == "stylesheet":
+            href = attrs.get("href", "")
+            if "/w/load.php?" in href:
+                self.styles.append(href)
+        if tag == "script" and "/w/load.php?" in attrs.get("src", ""):
+            self.scripts.append(attrs["src"])
+        if tag == "img" and "WikiApiary_" in attrs.get("src", ""):
+            self.logos.append(attrs["src"])
+
+
+def verify_skin(origin: str, markup: bytes) -> None:
+    assets = SkinAssets()
+    assets.feed(markup.decode("utf-8"))
+    if not assets.styles or not assets.scripts or not assets.logos:
+        raise RuntimeError("homepage is missing native skin styles, scripts or logo")
+    native_style = False
+    for source in dict.fromkeys(assets.styles + assets.scripts + assets.logos):
+        url = urljoin(origin, source)
+        if urlparse(url).netloc != urlparse(origin).netloc:
+            raise RuntimeError(f"skin asset points at another host: {url}")
+        payload, headers = request(url)
+        content_type = headers.get("Content-Type", "").split(";")[0]
+        if source in assets.styles:
+            if content_type != "text/css":
+                raise RuntimeError(f"skin stylesheet returned {content_type}: {url}")
+            if b".skin-foreground" in payload and b"--wa-brand" in payload:
+                native_style = True
+        elif source in assets.scripts:
+            if content_type not in ("text/javascript", "application/javascript") or b"mw.loader" not in payload:
+                raise RuntimeError(f"skin startup script is invalid: {url}")
+        elif not content_type.startswith("image/") or len(payload) < 100:
+            raise RuntimeError(f"WikiApiary logo is invalid: {url}")
+    if not native_style:
+        raise RuntimeError("skin stylesheet does not contain the native WikiApiary design")
 
 
 def configured_hosts(values_path: Path) -> list[str]:
@@ -73,7 +119,7 @@ def smoke(host: str) -> str:
         raise RuntimeError(f"MediaWiki reports canonical host {reported_host!r}, expected {host!r}")
 
     _, first_headers = request(f"{origin}/wiki/Main_Page")
-    _, second_headers = request(f"{origin}/wiki/Main_Page")
+    homepage, second_headers = request(f"{origin}/wiki/Main_Page")
     cache_status = second_headers.get("X-WikiApiary-Cache", "").upper()
     cache_control = second_headers.get("Cache-Control", "").lower()
     if cache_status != "HIT":
@@ -84,6 +130,8 @@ def smoke(host: str) -> str:
     if "no-store" in cache_control or "private" in cache_control:
         raise RuntimeError(f"homepage is not publicly cacheable: {cache_control!r}")
 
+    verify_skin(origin, homepage)
+
     cache_health, cache_health_headers = request_json(f"{origin}/healthz/cache")
     if cache_health_headers.get("Cache-Control", "").lower() != "no-store":
         raise RuntimeError("cache health response must not be cached")
@@ -93,7 +141,7 @@ def smoke(host: str) -> str:
     age_seconds = (datetime.now(timezone.utc) - generated_at).total_seconds()
     if age_seconds < -60 or age_seconds > 1200:
         raise RuntimeError(f"cache automation heartbeat is {age_seconds:.0f}s old")
-    return f"{origin} reports WikiApiary, cache HIT, and healthy cache automation"
+    return f"{origin} reports WikiApiary, native skin assets, cache HIT, and healthy cache automation"
 
 
 def main() -> None:
