@@ -33,7 +33,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
-          php-version: "8.2"
+          php-version: "8.4"
           coverage: none
 
       - name: Install validation dependencies
@@ -44,6 +44,9 @@ jobs:
 
       - name: Validate production monitor retries
         run: python3 scripts/test-smoke-production.py
+
+      - name: Validate Canasta 5 runtime and migration storage wiring
+        run: python3 scripts/test-canasta5.py
 
       - name: Verify proxy failure recovery and write safety
         run: |

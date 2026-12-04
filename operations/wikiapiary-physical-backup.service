@@ -1,0 +1,16 @@
+[Unit]
+Description=Verified off-server WikiApiary physical database backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=vanya
+Group=vanya
+UMask=0077
+ExecStart=/usr/local/libexec/wikiapiary-physical-backup.py --kubeconfig /home/vanya/.kube/dobriyai-hosting.yaml --api-server https://2.28.38.15:6443 --state /srv/wikibees/history/wikiapiary-backups
+TimeoutStartSec=3h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+

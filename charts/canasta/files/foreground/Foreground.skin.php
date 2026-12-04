@@ -1,4 +1,8 @@
 <?php
+use MediaWiki\Linker\Linker;
+use MediaWiki\Parser\Sanitizer;
+use MediaWiki\Skin\BaseTemplate;
+use MediaWiki\Skin\Skin;
 
 /**
  * WikiApiary native variant of the Foreground skin.

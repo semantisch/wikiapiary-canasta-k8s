@@ -25,9 +25,26 @@ spec:
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.db.temporarySubPath }}
+      initContainers:
+        - name: prepare-database-temporary-files
+          image: {{ .Values.db.image }}
+          command: ["sh", "-ec"]
+          args:
+            - mkdir -p "/volume/$DB_TEMP_SUBPATH"; chown mysql:mysql "/volume/$DB_TEMP_SUBPATH"; chmod 700 "/volume/$DB_TEMP_SUBPATH"
+          env:
+            - name: DB_TEMP_SUBPATH
+              value: {{ .Values.db.temporarySubPath | quote }}
+          volumeMounts:
+            - name: db-data
+              mountPath: /volume
+      {{- end }}
       containers:
         - name: db
           image: {{ .Values.db.image }}
+          {{- if .Values.db.temporarySubPath }}
+          args: ["--tmpdir=/var/lib/mysql-temp", "--innodb-tmpdir=/var/lib/mysql-temp"]
+          {{- end }}
           ports:
             - name: mysql
               containerPort: 3306
@@ -46,6 +63,14 @@ spec:
           volumeMounts:
             - name: db-data
               mountPath: /var/lib/mysql
+              {{- with .Values.db.dataSubPath }}
+              subPath: {{ . | quote }}
+              {{- end }}
+            {{- if .Values.db.temporarySubPath }}
+            - name: db-data
+              mountPath: /var/lib/mysql-temp
+              subPath: {{ .Values.db.temporarySubPath | quote }}
+            {{- end }}
             - name: db-config
               mountPath: /etc/mysql/mariadb.conf.d/99-canasta.cnf
               subPath: my.cnf
@@ -82,10 +107,16 @@ spec:
             periodSeconds: 30
             failureThreshold: 3
       volumes:
+        {{- if .Values.db.existingClaim }}
+        - name: db-data
+          persistentVolumeClaim:
+            claimName: {{ .Values.db.existingClaim }}
+        {{- end }}
         - name: db-config
           configMap:
             name: {{ include "canasta.fullname" . }}-db-config
             optional: true
+  {{- if not .Values.db.existingClaim }}
   volumeClaimTemplates:
     - metadata:
         name: db-data
@@ -97,4 +128,5 @@ spec:
         resources:
           requests:
             storage: {{ .Values.db.storage }}
+  {{- end }}
 {{- end }}

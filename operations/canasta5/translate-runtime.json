@@ -1,0 +1,10 @@
+{
+  "name": "wikiapiary/translate-runtime",
+  "require": {
+    "composer/installers": ">=1.0.1",
+    "mustangostang/spyc": "^0.6.3"
+  },
+  "config": {
+    "allow-plugins": false
+  }
+}

@@ -1,0 +1,12 @@
+CSS:
+  archive_sha256: 3855d8a3b45082713d3a42f7c840c7dfa5155aba82ed24f83098410d2d9bfdbd
+  repository: https://github.com/wikimedia/mediawiki-extensions-CSS
+  revision: 29b3f090d42ee316c3432f2a944c986785564971
+SemanticRating:
+  archive_sha256: 0ee8c279c0f8bb0dcb30d0b0dbc39d467006d1fd26539b23097a72c8cd25231c
+  repository: https://github.com/wikimedia/mediawiki-extensions-SemanticRating
+  revision: f835db9a9e3c14ed5d1e3dd4b7ff719837ba9947
+Translate:
+  archive_sha256: e9cf5648c24e01ad7a7f0e6d64d54314e424ea27373a62503a553ecbc7552056
+  repository: https://github.com/wikimedia/mediawiki-extensions-Translate
+  revision: 1d68c88ed132734cbe17c3bae287743c6ec89b03

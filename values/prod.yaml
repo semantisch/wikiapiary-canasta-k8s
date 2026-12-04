@@ -595,9 +595,17 @@ configData:
       $edgDBName['apiary'] = "apiary";
       $edgDBUser['apiary'] = "apiary";
       $edgDBPass['apiary'] = getenv( 'MYSQL_PASSWORD' ) ?: '';
-      enableSemantics( getenv( 'MW_SITE_FQDN' ) ?: '__PRIMARY_HOST__' );
+      // SMW 7 is enabled by extensions.yaml. Keep the legacy bootstrap for rollback.
+      $smwManifest = json_decode( file_get_contents( "$IP/extensions/SemanticMediaWiki/extension.json" ), true );
+      if ( version_compare( $smwManifest['version'], '7.0.0', '<' ) ) {
+          enableSemantics( getenv( 'MW_SITE_FQDN' ) ?: '__PRIMARY_HOST__' );
+      } else {
+          // Preserve the exact RDF identifiers produced by the previous exporter.
+          $smwgNamespace = 'http://' . ( getenv( 'MW_SITE_FQDN' ) ?: '__PRIMARY_HOST__' ) . '/wiki/Special:URIResolver/';
+      }
       $smwgCheckForConstraintErrors = SMW_CONSTRAINT_ERR_CHECK_NONE;
-      $smwgQEqualitySupport = SMW_EQ_NONE;
+      $smwgQEqualitySupport = version_compare( $smwManifest['version'], '7.0.0', '<' ) ? SMW_EQ_NONE : 'none';
+      unset( $smwManifest );
       $smwgNamespacesWithSemanticLinks[NS_EXTENSION] = true;
       $smwgNamespacesWithSemanticLinks[NS_FARM] = true;
       $smwgNamespacesWithSemanticLinks[NS_SKIN] = true;

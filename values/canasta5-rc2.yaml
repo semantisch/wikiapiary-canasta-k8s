@@ -1,0 +1,28 @@
+# Exact candidate requested for the migration rehearsal and production cutover.
+image:
+  tag: "5.0.0-rc.2@sha256:c3bea245ced65b2c4fb290c2b82ea8792dc2e1594879a203d66124a253958ca7"
+phpRuntime:
+  version: "8.4"
+db:
+  existingClaim: wikiapiary-db-canasta5
+  dataSubPath: data
+  temporarySubPath: temporary
+opensearch:
+  enabled: true
+  storageClass: grid-hcloud-volumes
+  nodeSelector:
+    kubernetes.io/hostname: dobriyai-hosting-18
+configData:
+  env:
+    # The dedicated, bounded jobrunner owns job execution.
+    MW_ENABLE_JOB_RUNNER: "false"
+  web:
+    settings--wikis--main--98ParserCompatibility.php: |
+      <?php
+      // Preserve the established parser while validating the MW 1.47 upgrade.
+      $wgUseParsoidParser = false;
+      $wgUseParsoidLinksUpdate = false;
+      $wgCirrusSearchServers = [ 'opensearch' ];
+      // Advance to the maintenance start time at production promotion.
+      // Invalidate application parser entries without discarding login sessions.
+      $wgCacheEpoch = '20261204190000';

@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wikiapiary-db-canasta5
+  namespace: canasta-wikiapiary-live
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: grid-hcloud-volumes
+  resources:
+    requests:
+      storage: 400Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: canasta5-db-restore
+  namespace: canasta-wikiapiary-live
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: dobriyai-hosting-2
+  automountServiceAccountToken: false
+  containers:
+    - name: restore
+      image: mariadb:11.4@sha256:611a2fcc5fa7c6ceb8644c6f74b25ede004ff6c3a6b38c8f8c23d3bbf6c26430
+      command: ["sleep", "infinity"]
+      resources:
+        requests: {cpu: 100m, memory: 128Mi}
+        limits: {cpu: "2", memory: 2Gi}
+      volumeMounts:
+        - {name: data, mountPath: /restore}
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: wikiapiary-db-canasta5

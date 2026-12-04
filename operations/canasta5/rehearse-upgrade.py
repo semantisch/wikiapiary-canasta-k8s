@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Upgrade only the restored staging database and preserve comparison evidence."""
+import json
+from pathlib import Path
+import subprocess
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / 'artifacts'
+K = ['kubectl', '--kubeconfig', '/home/vanya/.kube/dobriyai-hosting.yaml',
+     '--server=https://2.28.38.15:6443', '--request-timeout=12s',
+     '-n', 'canasta-wikiapiary-rc2']
+
+
+def run(args, **kw):
+    return subprocess.run(K + args, check=True, **kw)
+
+
+def inventory(pod, filename):
+    run(['cp', str(ROOT/'operations/canasta5/database-inventory.php'), pod+':/tmp/database-inventory.php', '-c', 'web'])
+    result = run(['exec', '-i', pod, '-c', 'web', '--', 'runuser', '-u', 'www-data', '--',
+                  'sh', '-c', 'cd /var/www/mediawiki/w && php maintenance/run.php eval --wiki=main'],
+                 input="try { require '/tmp/database-inventory.php'; } catch (Throwable $e) { fwrite(STDERR, $e->getMessage()); exit(1); }\n", text=True, capture_output=True)
+    (OUT/(filename+'.log')).write_text(result.stdout + result.stderr)
+    value = next(json.loads(line) for line in result.stdout.splitlines() if line.startswith('{'))
+    assert len(value['hash_samples']) == 200
+    (OUT/(filename+'.json')).write_text(json.dumps(value, indent=2)+'\n')
+    return value
+
+
+while not (OUT/'local-rehearsal-restore-receipt.json').exists():
+    time.sleep(20)
+local = json.loads((OUT/'local-rehearsal-restore-receipt.json').read_text())
+offsite = json.loads((OUT/'database-backup-receipt.json').read_text())
+assert local['prepared'] and local['sha256'] == offsite['sha256'] and local['bytes'] == offsite['bytes']
+run(['rollout','status','statefulset/canasta-wikiapiary-rc2-db','--timeout=300s'])
+run(['wait', '--for=condition=Ready', 'pod/canasta-wikiapiary-rc2-db-0', '--timeout=300s'])
+# This is the isolated clone. Production retains its query timeout throughout rehearsal.
+run(['exec', 'canasta-wikiapiary-rc2-db-0', '--', 'sh', '-c',
+     'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mariadb -uroot -e "SET GLOBAL max_statement_time=0"'])
+print('Capturing old-runtime content counts and 200 semantic identity samples', flush=True)
+before = inventory('rc2-baseline', 'database-before')
+started = time.time()
+print('Running the native MediaWiki and extension schema updater on staging', flush=True)
+with (OUT/'staging-update.log').open('wb') as log:
+    run(['exec', 'rc2-migrator', '-c', 'web', '--', 'runuser', '-u', 'www-data', '--',
+         'sh', '-c', 'cd /var/www/mediawiki/w && php maintenance/run.php update --wiki=main --quick --skip-optimize'],
+        stdout=log, stderr=log)
+print('Native updater completed, comparing content and semantic identities', flush=True)
+after = inventory('rc2-migrator', 'database-after')
+assert before['content'] == after['content'], (before['content'], after['content'])
+assert before['hash_samples'] == after['hash_samples'], 'Semantic identity sample changed'
+receipt = {'schema_update_seconds': time.time()-started, 'content_counts_unchanged': True,
+           'semantic_identity_samples_unchanged': len(after['hash_samples']), 'runtime': after['generator']}
+(OUT/'staging-schema-receipt.json').write_text(json.dumps(receipt, indent=2)+'\n')
+print(json.dumps(receipt), flush=True)

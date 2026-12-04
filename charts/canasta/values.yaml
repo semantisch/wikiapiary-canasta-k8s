@@ -83,6 +83,24 @@ redis:
       cpu: 250m
       memory: 512Mi
 
+phpRuntime:
+  version: "8.2"
+
+opensearch:
+  enabled: false
+  image: "opensearchproject/opensearch:3.10.1@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464"
+  storage: 40Gi
+  storageClass: local-path
+  javaOpts: "-Xms1g -Xmx1g"
+  nodeSelector: {}
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1536Mi
+    limits:
+      cpu: 2
+      memory: 3Gi
+
 # PHP session backend
 phpSessions:
   enabled: false
@@ -143,6 +161,9 @@ cacheWarmer:
 db:
   enabled: true
   image: mariadb:11.4
+  existingClaim: ""
+  dataSubPath: ""
+  temporarySubPath: ""
   storage: 10Gi
   storageClass: ""
   hostOverride: ""
